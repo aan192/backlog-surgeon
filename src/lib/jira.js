@@ -43,19 +43,20 @@ function normalize(issue) {
 
 async function searchIssues(jql, maxResults = 200) {
   const issues = [];
-  let startAt = 0;
+  let nextPageToken = '';
   while (issues.length < maxResults) {
     const pageSize = Math.min(50, maxResults - issues.length);
+    const tokenParam = nextPageToken ? `&nextPageToken=${nextPageToken}` : '';
     // eslint-disable-next-line no-await-in-loop
     const res = await api.asApp().requestJira(
-      route`/rest/api/3/search?jql=${jql}&startAt=${startAt}&maxResults=${pageSize}&fields=${FIELDS}`,
+      route`/rest/api/3/search/jql?jql=${jql}&maxResults=${pageSize}&fields=${FIELDS}${tokenParam}`,
     );
     if (!res.ok) throw new Error(`Jira search failed: ${res.status} ${await res.text()}`);
     // eslint-disable-next-line no-await-in-loop
     const data = await res.json();
     issues.push(...data.issues.map(normalize));
-    if (startAt + data.issues.length >= data.total || data.issues.length === 0) break;
-    startAt += data.issues.length;
+    if (!data.nextPageToken || data.issues.length === 0) break;
+    nextPageToken = data.nextPageToken;
   }
   return issues;
 }
