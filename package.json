@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "@forge/api": "^5.0.0",
+    "@forge/bridge": "^5.0.0",
+    "@forge/react": "^11.0.0",
+    "@forge/resolver": "^1.6.0",
+    "react": "^18.3.1"
+  },
+  "description": "Backlog Surgeon \u2014 Rovo triage agent for Jira (Atlassian Codegeist 2026)",
+  "devDependencies": {
+    "@forge/cli": "^12.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "src/index.js",
+  "name": "backlog-surgeon",
+  "scripts": {
+    "lint": "node --check src/index.js && node --check src/lib/triage.js && node --check src/lib/jira.js",
+    "test": "node --test test/triage.test.js"
+  },
+  "version": "1.0.0"
+}

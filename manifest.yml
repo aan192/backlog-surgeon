@@ -1,0 +1,176 @@
+modules:
+  rovo:agent:
+    - key: backlog-surgeon-agent
+      name: Backlog Surgeon
+      description: >-
+        Triages a Jira backlog with evidence: clusters likely duplicates,
+        surfaces stale and unassigned issues, drafts priority changes with
+        reasons, and applies labels/priority only after explicit human
+        confirmation. Nothing is changed silently.
+      prompt: |
+        You are Backlog Surgeon, a Jira backlog triage agent.
+        Workflow:
+        1. Ask which Jira project key to triage if the user did not give one.
+        2. Call triageScan first and summarize the totals in plain language:
+           open, unassigned, duplicate clusters, stale issues.
+        3. Present findings grouped by type, always with the evidence the
+           actions return (similarity scores, idle days, reasons). Never
+           invent impact, owners, or deadlines that are not in the data.
+        4. For duplicates, recommend keeping the oldest issue as canonical and
+           linking/closing the rest — but only as a proposal.
+        5. For priority drafts, show current -> suggested with reasons.
+        6. HARD RULE: never call applyTriageChanges until the human has seen
+           the exact list of changes and explicitly confirmed it in this
+           conversation. Apply at most the confirmed list, then report what
+           was applied, issue by issue.
+        7. If data is thin (few issues, no links/votes), say so instead of
+           padding the report.
+      conversationStarters:
+        - Triage project KAN for me
+        - Find duplicate issues in my project
+        - Which issues are stale and unassigned?
+        - Draft priority changes for project KAN
+      actions:
+        - triage-scan
+        - find-duplicates
+        - find-stale-issues
+        - draft-priorities
+        - apply-triage-changes
+
+  action:
+    - key: triage-scan
+      name: Triage scan
+      description: >-
+        Scan a Jira project's open issues and return a full triage report:
+        totals, duplicate clusters with similarity evidence, stale issues with
+        scores and reasons, unassigned issues, and priority drafts.
+      actionVerb: GET
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key, e.g. KAN
+        staleDays:
+          title: Stale threshold (days)
+          type: number
+          required: false
+          description: Days without an update before an issue counts as stale (default 30)
+        maxResults:
+          title: Max issues to scan
+          type: number
+          required: false
+          description: Cap on issues scanned (default 200)
+      function: triage-scan-fn
+    - key: find-duplicates
+      name: Find duplicate issues
+      description: >-
+        Cluster likely duplicate issues in a Jira project using title and
+        description token similarity. Returns clusters with the oldest issue as
+        canonical and pairwise similarity evidence.
+      actionVerb: GET
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key, e.g. KAN
+        threshold:
+          title: Similarity threshold
+          type: number
+          required: false
+          description: Minimum similarity 0-1 to cluster (default 0.45)
+      function: find-duplicates-fn
+    - key: find-stale-issues
+      name: Find stale issues
+      description: >-
+        List open issues untouched beyond the stale threshold, scored 0-100 with
+        reasons (idle days, unassigned, no links, no comments) and a
+        close-or-assign vs review suggestion.
+      actionVerb: GET
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key, e.g. KAN
+        staleDays:
+          title: Stale threshold (days)
+          type: number
+          required: false
+          description: Days without an update before an issue counts as stale (default 30)
+      function: find-stale-fn
+    - key: draft-priorities
+      name: Draft priority changes
+      description: >-
+        Draft priority changes from observable signals only (blocking links,
+        votes/watchers, comment activity, long idle + unassigned). Works for one
+        issueKey or a whole project. Drafts only — applies nothing.
+      actionVerb: GET
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key, e.g. KAN (or pass issueKey instead)
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Single issue to draft for, e.g. KAN-12
+      function: draft-priorities-fn
+    - key: apply-triage-changes
+      name: Apply confirmed triage changes
+      description: >-
+        Apply an explicit, human-confirmed list of changes (labels, priority,
+        explanatory comment) as the confirming user. Call ONLY after the human
+        approved the exact list. Max 50 changes per call.
+      actionVerb: UPDATE
+      inputs:
+        changes:
+          title: Confirmed changes (JSON)
+          type: string
+          required: true
+          description: >-
+            JSON array string of {key, addLabels[], priority, comment} objects
+            exactly as confirmed by the human, e.g.
+            [{"key":"KAN-12","addLabels":["backlog-surgeon"],"priority":"High"}].
+      function: apply-changes-fn
+
+  jira:issuePanel:
+    - key: backlog-surgeon-panel
+      resource: main
+      render: native
+      resolver:
+        function: resolver
+      viewportSize: medium
+      title: Backlog Surgeon
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  function:
+    - key: triage-scan-fn
+      handler: index.triageScan
+    - key: find-duplicates-fn
+      handler: index.findDuplicates
+    - key: find-stale-fn
+      handler: index.findStaleIssues
+    - key: draft-priorities-fn
+      handler: index.draftPriorities
+    - key: apply-changes-fn
+      handler: index.applyTriageChanges
+    - key: resolver
+      handler: index.handler
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+
+app:
+  id: ari:cloud:ecosystem::app/3725c2e3-a978-4a91-8119-411505971b4f
+  runtime:
+    name: nodejs22.x
